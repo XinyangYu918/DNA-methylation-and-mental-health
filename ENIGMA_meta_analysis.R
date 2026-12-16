@@ -1,6 +1,8 @@
 #### C14_2 and subcortical volumes in ENIGMA ####
 # One EWAS file per cohort, e.g. DBIS.RData and ADNI.RData
-# Use the original cohort codes in the file names
+# Specify the sample size for each cohort.
+# Sample sizes below are provided as examples.
+# Check the EWAS summary statistics, as sample sizes may vary across CpGs and subcortical regions.
 N <- c(ADNI = 77, DBIS = 770, FOR2107Marburg = 436, FOR2107Munster = 398,
        GenR = 433, IMAGENE = 188, LBC1936 = 514, MPIP = 557, NTR = 220,
        OATS = 151, PAFIP = 46, PPMI = 164, SHIPTREND = 409, SYS = 381)
