@@ -1,60 +1,34 @@
-#### Perform WGCNA model ####
-library(WGCNA);
+#### Perform WGCNA at age 14 ####
+library(WGCNA)
 options(stringsAsFactors = FALSE)
 allowWGCNAThreads()
 
-# Load data
-datExpr0 <- readRDS("Resid_14_for_WGCNA.rds") # Residuals of methylation data, regressed out for recruitment sites and waves (hybridisation dates)
+# Site and experimental wave have been regressed out
+# The first column must contain the actual participant IDs.
+datExpr0 <- readRDS("Resid_14_for_WGCNA.rds")
+ID <- as.character(datExpr0[,1,drop = TRUE])
+stopifnot(!anyNA(ID), !anyDuplicated(ID), !anyDuplicated(colnames(datExpr0)))
+datExpr <- as.data.frame(datExpr0[,-1])
+rownames(datExpr) <- ID
+rm(datExpr0)
 
-# Check bad samples
-gsg <- goodSamplesGenes(datExpr0[,-c(1)], verbose = 3);
-gsg$allOK
+# Check samples and probes
+gsg <- goodSamplesGenes(datExpr, verbose = 3)
+if (!gsg$allOK) datExpr <- datExpr[gsg$goodSamples, gsg$goodGenes]
+stopifnot(nrow(datExpr) == 1338, ncol(datExpr) == 372582)
 
-if (!gsg$allOK)
-{
-  # Optionally, print the gene and sample names that were removed:
-  if (sum(!gsg$goodGenes)>0) 
-    printFlush(paste("Removing genes:", paste(names(datExpr0)[!gsg$goodGenes], collapse = ", ")));
-  if (sum(!gsg$goodSamples)>0) 
-    printFlush(paste("Removing samples:", paste(rownames(datExpr0)[!gsg$goodSamples], collapse = ", ")));
-  # Remove the offending genes and samples from the data:
-  datExpr0 = datExpr0[gsg$goodSamples, gsg$goodGenes]
-}
+sampleTree <- hclust(dist(datExpr), method = "average")
+pdf("Sample clustering.pdf", width = 12, height = 9)
+plot(sampleTree, main = "Sample clustering to detect outliers", sub = "", xlab = "")
+abline(h = 15, col = "red")
+dev.off()
 
-# Plot the sample tree
-sampleTree <- hclust(dist(datExpr0), method = "average");
-#save(sampleTree, file = "./sampleTree for sample at age 14.rda")
-sizeGrWindow(12, 9)
-#pdf(file = "sampleClustering.pdf", width = 12, height = 9);
-par(cex = 0.6);
-par(mar = c(0, 4, 2, 0))
-plot(sampleTree, 
-     main = "Sample clustering to detect outliers", 
-     sub = "", 
-     xlab = "", 
-     cex.lab = 1.5,
-     cex.axis = 1.5, 
-     cex.main = 2)
-
-# Plot a line to show the cut
-abline(h = 15, col = "red");
-# Determine cluster under the line
-clust = cutreeStatic(sampleTree, cutHeight = 15, minSize = 10)
-table(clust)
-# clust 1 contains the samples we want to keep.
-keepSamples = (clust==1)
-datExpr = datExpr0[keepSamples, ]
-nGenes = ncol(datExpr)
-nSamples = nrow(datExpr)
-
-# Select the optimal soft threshold
-# Choose a set of soft-thresholding powers
-powers <- c(c(1:10), seq(from = 12, to = 20, by = 2))
-# Call the network topology analysis function
-sft <- pickSoftThreshold(datExpr0[,-c(1)], powerVector = powers, verbose = 5, blockSize = 50000)
-
-# Scale-free topology fit index as a function of the soft-thresholding power
-sizeGrWindow(9, 5)
+# Network type follows the archived scripts. The original age 14 call was not saved.
+powers <- c(1:10, seq(12, 20, by = 2))
+sft <- pickSoftThreshold(datExpr, powerVector = powers, blockSize = 50000,
+                         networkType = "unsigned", verbose = 5)
+save(sft, file = "sft for WGCNA at age 14.RData")
+pdf("Soft threshold.pdf", width = 9, height = 5)
 par(mfrow = c(1,2));
 
 plot(sft$fitIndices[,1], 
@@ -82,32 +56,30 @@ text(sft$fitIndices[,1],
      labels = powers, 
      cex = 0.9,
      col = "red")
+dev.off()
 
-save(sft, file = "./sft for WGCNA at age 14.RData")
+# Identify modules
+bwnet <- blockwiseModules(datExpr, maxBlockSize = 50000,
+                          power = 5, networkType = "unsigned", TOMType = "signed",
+                          minModuleSize = 30, reassignThreshold = 0,
+                          mergeCutHeight = 0.80, numericLabels = TRUE,
+                          saveTOMs = FALSE, verbose = 3)
+print(table(bwnet$colors))
 
-# Here, the best power is 5.
-# Identify modules using WGCNA
-bwnet <- blockwiseModules(datExpr0[,-c(1)], 
-                          maxBlockSize = 50000,
-                          power = 5, 
-                          TOMType = "signed", 
-                          minModuleSize = 30,
-                          reassignThreshold = 0, 
-                          mergeCutHeight = 0.25,
-                          numericLabels = TRUE,
-                          saveTOMs = TRUE,
-                          saveTOMFileBase = "TOM-blockwise-age14-power5-min30-height25",
-                          verbose = 3)
-
-# Plot the dendrogram and the module colors underneath
-sizeGrWindow(12, 9)
-mergedColors <- labels2colors(bwnet$colors)
-plotDendroAndColors(bwnet$dendrograms[[1]], 
-                    mergedColors[bwnet$blockGenes[[1]]],
-                    "Module colors",
-                    dendroLabels = FALSE, 
-                    hang = 0.03,
-                    addGuide = TRUE, 
-                    guideHang = 0.05)
-
-save(bwnet, file = "./bwnet for WGCNA at age 14.RData")
+# Check the assignments before saving the network
+library(readxl)
+stopifnot(setequal(unique(bwnet$colors), 0:14), sum(bwnet$colors == 0) == 76375)
+for (i in 1:14) {
+  probes <- read_excel("full list of each module.xlsx", sheet = paste0("module", i))$ProbeID
+  if (!setequal(probes, names(bwnet$colors)[bwnet$colors == i]))
+    stop("Check input order and network settings. CpGs differ in module ", i)
+}
+save(bwnet, file = "bwnet_age14_merge80.RData")
+write.csv(data.frame(ID = rownames(bwnet$MEs), bwnet$MEs),
+          "MEs of each module-merge80.csv", row.names = FALSE)
+# Export the residualised CpGs used for fine mapping
+for (i in c(8,12,14)) {
+  probes <- names(bwnet$colors)[bwnet$colors == i]
+  write.csv(data.frame(ID = rownames(datExpr), datExpr[,probes]),
+            paste0("datExpr_module",i,".csv"), row.names = FALSE)
+}
