@@ -23,7 +23,7 @@ plot(sampleTree, main = "Sample clustering to detect outliers", sub = "", xlab =
 abline(h = 15, col = "red")
 dev.off()
 
-# Network type follows the archived scripts. The original age 14 call was not saved.
+# Select power
 powers <- c(1:10, seq(12, 20, by = 2))
 sft <- pickSoftThreshold(datExpr, powerVector = powers, blockSize = 50000,
                          networkType = "unsigned", verbose = 5)
